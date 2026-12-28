@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>斜面摩擦 · 临界角探索</title>
+<style>
+  :root{--bg:#0f1622;--panel:#182338;--ink:#e8eef7;--mut:#9fb0c7;--acc:#ffb454;--ok:#4ade80;--bad:#f87171;--line:#2a3a56}
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+  header{padding:18px 22px 6px} h1{margin:0;font-size:22px} header p{color:var(--mut);margin:6px 0 0;font-size:14px}
+  main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:16px 22px 22px}
+  @media(max-width:860px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+  canvas{width:100%;height:auto;display:block;background:linear-gradient(#13203a,#0d1524);border-radius:10px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:12px 0;font-size:14px}
+  .row output{font-variant-numeric:tabular-nums;color:var(--acc);min-width:74px;text-align:right}
+  input[type=range]{flex:1;accent-color:var(--acc)}
+  .state{font-size:18px;font-weight:700;margin:4px 0 10px}
+  .state.static{color:var(--ok)} .state.sliding{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+  td{padding:5px 2px;border-bottom:1px solid var(--line)} td:last-child{text-align:right}
+  button{background:var(--acc);border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+  .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+  .note{color:var(--mut);font-size:12.5px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <h1>斜面摩擦 · 临界角探索</h1>
+  <p>调节倾角与摩擦系数，实时看受力分解、静止/滑动状态与临界滑动角 θ<sub>c</sub> = arctan(μ<sub>s</sub>)。</p>
+</header>
+<main>
+  <section class="card">
+    <canvas id="cv" width="920" height="560" aria-label="斜面与滑块仿真画布"></canvas>
+    <div class="btns">
+      <button id="reset">重置滑块</button>
+      <button id="pause" class="ghost">暂停</button>
+      <button id="record" class="ghost">记录当前数据</button>
+      <button id="export" class="ghost">导出 CSV</button>
+    </div>
+    <p class="note">箭头：黄色=重力 mg，蓝色=法向力 N，绿色=摩擦力 f，虚线=重力的平行/垂直分量。滑块滑动时沿斜面加速下滑，到达底端后自动回到顶端。</p>
+  </section>
+  <aside class="card">
+    <div class="row"><label for="angle">倾角 θ</label><input id="angle" type="range" min="0" max="60" step="0.5" value="25"><output id="angleV"></output></div>
+    <div class="row"><label for="mus">静摩擦 μs</label><input id="mus" type="range" min="0.05" max="1.2" step="0.01" value="0.50"><output id="musV"></output></div>
+    <div class="row"><label for="muk">动摩擦 μk</label><input id="muk" type="range" min="0.02" max="1.2" step="0.01" value="0.35"><output id="mukV"></output></div>
+    <div class="row"><label for="mass">质量 m</label><input id="mass" type="range" min="0.5" max="10" step="0.5" value="2"><output id="massV"></output></div>
+    <div class="row"><label for="grav">重力 g</label><input id="grav" type="range" min="1" max="25" step="0.01" value="9.81"><output id="gravV"></output></div>
+    <div id="state" class="state"></div>
+    <table>
+      <tr><td>临界角 arctan(μs)</td><td id="crit"></td></tr>
+      <tr><td>重力 mg</td><td id="mg"></td></tr>
+      <tr><td>平行分量 mg·sinθ</td><td id="par"></td></tr>
+      <tr><td>垂直分量 mg·cosθ</td><td id="perp"></td></tr>
+      <tr><td>法向力 N</td><td id="normal"></td></tr>
+      <tr><td>最大静摩擦 μs·N</td><td id="fmax"></td></tr>
+      <tr><td>实际摩擦力 f</td><td id="fric"></td></tr>
+      <tr><td>加速度 a</td><td id="acc"></td></tr>
+      <tr><td>速度 v</td><td id="vel"></td></tr>
+    </table>
+    <p class="note">判定：tanθ ≤ μs 时静止，f = mg·sinθ，a = 0；否则滑动，f = μk·N，a = g(sinθ − μk·cosθ)。μk 自动不超过 μs。</p>
+    <p class="note" id="recCount">已记录 0 条</p>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let s = 0, v = 0, paused = false, last = performance.now();
+const records = [["angle_deg","mu_s","mu_k","mass_kg","g","state","critical_deg","normal_N","friction_N","accel_m_s2"]];
+
+function params(){
+  let mus = +$("mus").value, muk = +$("muk").value;
+  if (muk > mus){ muk = mus; $("muk").value = mus; }
+  return {deg:+$("angle").value, mus, muk, m:+$("mass").value, g:+$("grav").value};
+}
+function physics(p){
+  const th = p.deg * Math.PI/180, sin = Math.sin(th), cos = Math.cos(th);
+  const mg = p.m*p.g, par = mg*sin, perp = mg*cos, N = perp, fmax = p.mus*N;
+  const sliding = Math.tan(th) > p.mus;
+  const f = sliding ? p.muk*N : par;
+  const a = sliding ? p.g*(sin - p.muk*cos) : 0;
+  return {th,sin,cos,mg,par,perp,N,fmax,f,a,sliding,crit:Math.atan(p.mus)*180/Math.PI};
+}
+function arrow(x,y,dx,dy,color,label,dashed){
+  ctx.save(); ctx.strokeStyle=color; ctx.fillStyle=color; ctx.lineWidth=2.5;
+  if(dashed) ctx.setLineDash([6,5]);
+  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+dx,y+dy); ctx.stroke();
+  const ang=Math.atan2(dy,dx);
+  ctx.setLineDash([]); ctx.beginPath();
+  ctx.moveTo(x+dx,y+dy);
+  ctx.lineTo(x+dx-10*Math.cos(ang-0.42), y+dy-10*Math.sin(ang-0.42));
+  ctx.lineTo(x+dx-10*Math.cos(ang+0.42), y+dy-10*Math.sin(ang+0.42));
+  ctx.closePath(); ctx.fill();
+  ctx.font="15px system-ui"; ctx.fillText(label, x+dx+6, y+dy-4);
+  ctx.restore();
+}
+function draw(p,q){
+  const W=cv.width,H=cv.height; ctx.clearRect(0,0,W,H);
+  const baseY=H-90, x0=90, len=720;
+  const x1=x0+len*q.cos, y1=baseY-len*q.sin;
+  // ground + incline
+  ctx.strokeStyle="#5b7296"; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.moveTo(40,baseY); ctx.lineTo(W-40,baseY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x0,baseY); ctx.lineTo(x1,y1); ctx.lineTo(x1,baseY); ctx.closePath();
+  ctx.fillStyle="rgba(91,114,150,.18)"; ctx.fill(); ctx.stroke();
+  // angle arc
+  ctx.strokeStyle="#ffb454"; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(x0,baseY,90,-q.th,0); ctx.stroke();
+  ctx.fillStyle="#ffb454"; ctx.font="16px system-ui";
+  ctx.fillText("θ = "+p.deg.toFixed(1)+"°", x0+98, baseY-14);
+  // block position along incline (s in metres, 0..6 mapped to len)
+  const t = Math.min(s/6,1);
+  const bx = x1 + (x0-x1)*t, by = y1 + (baseY-y1)*t;
+  ctx.save(); ctx.translate(bx,by); ctx.rotate(-q.th);
+  ctx.fillStyle= q.sliding ? "#f87171" : "#4ade80";
+  ctx.fillRect(-34,-52,68,52);
+  ctx.strokeStyle="#0f1622"; ctx.strokeRect(-34,-52,68,52);
+  ctx.fillStyle="#0f1622"; ctx.font="bold 15px system-ui"; ctx.textAlign="center";
+  ctx.fillText(p.m.toFixed(1)+" kg",0,-20); ctx.restore();
+  const cx=bx, cy=by-26, k=3.2; // px per newton, capped below
+  const cap = F => Math.min(F*k, 190);
+  arrow(cx,cy,0,cap(q.mg),"#ffb454","mg");
+  arrow(cx,cy,cap(q.N)*q.sin,-cap(q.N)*q.cos,"#60a5fa","N");
+  arrow(cx,cy,cap(q.f)*q.cos,-cap(q.f)*q.sin,"#4ade80","f");
+  arrow(cx,cy,-cap(q.par)*q.cos,cap(q.par)*q.sin,"#c084fc","mg·sinθ",true);
+  arrow(cx,cy,-cap(q.perp)*q.sin,cap(q.perp)*q.cos,"#94a3b8","mg·cosθ",true);
+}
+function fmt(x,u){ return x.toFixed(2)+" "+u; }
+function update(dt){
+  const p=params(), q=physics(p);
+  if(!paused){
+    if(q.sliding){ v += q.a*dt; s += v*dt; if(s>=6){ s=0; v=0; } }
+    else { v=0; }
+  }
+  $("angleV").textContent=p.deg.toFixed(1)+"°";
+  $("musV").textContent=p.mus.toFixed(2); $("mukV").textContent=p.muk.toFixed(2);
+  $("massV").textContent=p.m.toFixed(1)+" kg"; $("gravV").textContent=p.g.toFixed(2)+" m/s²";
+  const st=$("state");
+  st.textContent = q.sliding ? "滑动中（θ > 临界角）" : "静止（θ ≤ 临界角）";
+  st.className = "state " + (q.sliding ? "sliding" : "static");
+  $("crit").textContent=q.crit.toFixed(2)+"°";
+  $("mg").textContent=fmt(q.mg,"N"); $("par").textContent=fmt(q.par,"N");
+  $("perp").textContent=fmt(q.perp,"N"); $("normal").textContent=fmt(q.N,"N");
+  $("fmax").textContent=fmt(q.fmax,"N"); $("fric").textContent=fmt(q.f,"N");
+  $("acc").textContent=fmt(q.a,"m/s²"); $("vel").textContent=fmt(v,"m/s");
+  draw(p,q);
+  return {p,q};
+}
+function loop(now){ const dt=Math.min((now-last)/1000,0.05); last=now; update(dt); requestAnimationFrame(loop); }
+["angle","mus","muk","mass","grav"].forEach(id=>$(id).addEventListener("input",()=>{ if(id==="angle"||id==="mus"){s=0;v=0;} }));
+$("reset").onclick=()=>{s=0;v=0;};
+$("pause").onclick=e=>{paused=!paused;e.target.textContent=paused?"继续":"暂停";};
+$("record").onclick=()=>{ const {p,q}=update(0);
+  records.push([p.deg,p.mus,p.muk,p.m,p.g,q.sliding?"sliding":"static",q.crit.toFixed(4),q.N.toFixed(4),q.f.toFixed(4),q.a.toFixed(4)]);
+  $("recCount").textContent="已记录 "+(records.length-1)+" 条"; };
+$("export").onclick=()=>{ const blob=new Blob([records.map(r=>r.join(",")).join("\n")],{type:"text/csv"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="incline-friction.csv"; a.click(); URL.revokeObjectURL(a.href); };
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
