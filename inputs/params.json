@@ -1,0 +1,73 @@
+{
+  "cases": [
+    {
+      "case": "A_static",
+      "deg": 20,
+      "mus": 0.5,
+      "muk": 0.35,
+      "m": 2,
+      "g": 9.81
+    },
+    {
+      "case": "B_critical",
+      "deg": 26.565,
+      "mus": 0.5,
+      "muk": 0.35,
+      "m": 2,
+      "g": 9.81
+    },
+    {
+      "case": "C_sliding",
+      "deg": 35,
+      "mus": 0.5,
+      "muk": 0.35,
+      "m": 2,
+      "g": 9.81
+    },
+    {
+      "case": "D_heavy_sliding",
+      "deg": 45,
+      "mus": 0.4,
+      "muk": 0.3,
+      "m": 5,
+      "g": 9.81
+    },
+    {
+      "case": "E_moon_static",
+      "deg": 10,
+      "mus": 0.3,
+      "muk": 0.2,
+      "m": 1,
+      "g": 1.62
+    }
+  ],
+  "defaults": {
+    "angle_deg": 25,
+    "mu_s": 0.5,
+    "mu_k": 0.35,
+    "mass_kg": 2,
+    "g": 9.81
+  },
+  "ranges": {
+    "angle_deg": [
+      0,
+      60
+    ],
+    "mu_s": [
+      0.05,
+      1.2
+    ],
+    "mu_k": [
+      0.02,
+      1.2
+    ],
+    "mass_kg": [
+      0.5,
+      10
+    ],
+    "g": [
+      1,
+      25
+    ]
+  }
+}

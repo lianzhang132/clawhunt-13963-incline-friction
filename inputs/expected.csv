@@ -1,0 +1,6 @@
+case,deg,mus,muk,m,g,state,critical_deg,normal_N,friction_N,accel_m_s2
+A_static,20,0.5,0.35,2,9.81,static,26.5651,18.4368,6.7104,0.0
+B_critical,26.565,0.5,0.35,2,9.81,static,26.5651,17.5487,8.7743,0.0
+C_sliding,35,0.5,0.35,2,9.81,sliding,26.5651,16.0718,5.6251,2.8142
+D_heavy_sliding,45,0.4,0.3,5,9.81,sliding,21.8014,34.6836,10.4051,4.8557
+E_moon_static,10,0.3,0.2,1,1.62,static,16.6992,1.5954,0.2813,0.0
